@@ -61,8 +61,11 @@ const captureTrackingBody = (req, _res, buffer) => {
   if (req.path === '/api/whatsapp/webhook') req.rawBody = buffer; // assinatura da Meta é sobre os bytes crus
 };
 app.use(express.json({ limit: '10mb', verify: captureTrackingBody }));
-registerAuthRoutes(app);
+// As rotas de autenticação vêm DEPOIS do middleware de sessão: as públicas
+// (/api/auth/status, setup, login, logout) passam por PUBLIC_API_PATHS, e
+// /api/auth/change-password precisa de req.authUser para trocar a senha.
 app.use(requireAuthMiddleware);
+registerAuthRoutes(app);
 
 const MEDIA_DIR = path.resolve(__dirname, '..', 'data', 'media');
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
