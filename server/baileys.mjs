@@ -5,6 +5,7 @@ import makeWASocket, { DisconnectReason, useMultiFileAuthState, fetchLatestBaile
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { handleInboundMessage } from './inbound.mjs';
+import { checkOutbound, recordOutbound, noteBlock } from './guardrails.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const AUTH_DIR = path.resolve(__dirname, '..', 'data', 'baileys-auth');
@@ -172,6 +173,12 @@ export async function sendWhatsAppAudio(phone, filePath) {
   if (!sock || status !== 'connected') {
     return { sentViaWhatsApp: false, reason: 'WhatsApp não conectado (áudio salvo na conversa local).' };
   }
+  // Travas valem também para áudio, que não passa pelo dispatcher de texto.
+  const trava = checkOutbound({ phone: clean, kind: 'ai' });
+  if (!trava.allowed) {
+    noteBlock(clean, trava.reason);
+    return { sentViaWhatsApp: false, blocked: true, trava: trava.trava || 'desconhecida', reason: trava.reason };
+  }
   try {
     const buf = fs.readFileSync(filePath);
     await sock.sendMessage(`${clean}@s.whatsapp.net`, {
@@ -179,6 +186,7 @@ export async function sendWhatsAppAudio(phone, filePath) {
       mimetype: 'audio/mpeg',
       ptt: true,
     });
+    recordOutbound({ phone: clean, kind: 'ai', provider: 'baileys-audio' });
     return { sentViaWhatsApp: true };
   } catch (err) {
     return { sentViaWhatsApp: false, reason: err.message };

@@ -10,6 +10,7 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Timer,
   Database,
   ExternalLink,
   Globe,
@@ -131,12 +132,10 @@ type GuardrailsState = {
   pausa: { ligado: boolean };
   modoTeste: { ligado: boolean; numeros: string[] };
   limiteDia: { ligado: boolean; valor: number };
-  espacamento: { ligado: boolean; minSeg: number; maxSeg: number };
+  espacamento: { ligado: boolean; minSeg: number };
   horario: { ligado: boolean; inicio: string; fim: string; dias: number[] };
   iaPorConversa: { ligado: boolean; valor: number };
   iaPorDia: { ligado: boolean; valor: number };
-  iaAtraso: { ligado: boolean; minSeg: number; maxSeg: number };
-  teto: { ligado: boolean; valorReais: number };
 };
 
 type Props = {
@@ -253,7 +252,10 @@ export function ConnectionsHub({
 
   // Guardrails state
   const [guardrails, setGuardrails] = useState<GuardrailsState | null>(null);
-  const [guardMetrics, setGuardMetrics] = useState<{ sentToday: number; aiToday: number }>({ sentToday: 0, aiToday: 0 });
+  const [guardMetrics, setGuardMetrics] = useState<{ sentToday: number; aiToday: number; lastBlock?: { reason: string; at: string } | null }>({ sentToday: 0, aiToday: 0 });
+  const [guardConfigError, setGuardConfigError] = useState<string | null>(null);
+  const [confirmarConexaoWa, setConfirmarConexaoWa] = useState(false);
+  const [confirmouDedicado, setConfirmouDedicado] = useState(false);
   const [editingGuardId, setEditingGuardId] = useState<string | null>(null);
   const [guardDraft, setGuardDraft] = useState<Record<string, unknown>>({});
 
@@ -322,6 +324,10 @@ export function ConnectionsHub({
     const out = await r.json();
     if (out.ok) {
       setGuardrails(out.guardrails);
+      setGuardConfigError(null);
+      setGuardMetrics(out.metrics || { sentToday: 0, aiToday: 0 });
+    } else {
+      setGuardConfigError(out.configError || 'Configuração de travas ilegível.');
       setGuardMetrics(out.metrics || { sentToday: 0, aiToday: 0 });
     }
   }, []);
@@ -967,11 +973,9 @@ export function ConnectionsHub({
                     <button
                       type="button"
                       className="btn btn-acao"
-                      onClick={async () => {
-                        await fetch('/api/whatsapp/connect', { method: 'POST' });
-                        await refreshBootstrap();
-                        await loadConnections();
-                        onToast('Gerando QR Code do WhatsApp…');
+                      onClick={() => {
+                        setConfirmouDedicado(false);
+                        setConfirmarConexaoWa(true);
                       }}
                     >
                       <QrCode size={15} /> Gerar QR Code
@@ -994,6 +998,46 @@ export function ConnectionsHub({
                     </button>
                   </div>
                 </div>
+                {confirmarConexaoWa && (
+                  <div className="sys-test-banner err" role="alertdialog" aria-label="Confirmar conexão do WhatsApp">
+                    <AlertTriangle size={16} />
+                    <div>
+                      <strong>Quem escanear este QR passa a ser o número do CRM.</strong>
+                      <p style={{ margin: '6px 0' }}>
+                        O ZapFlow não instala nada no celular. Ao ler o código, esse aparelho vira o WhatsApp que atende, responde e
+                        envia em nome da empresa. Se for a linha pessoal de alguém, as conversas dessa pessoa entram no CRM e o robô
+                        passa a responder por ela — foi o que aconteceu em 06/12.
+                      </p>
+                      <p style={{ margin: '6px 0' }}>
+                        Riscos: o Baileys não é oficial e o número pode ser bloqueado pela Meta; mensagens automáticas fora de hora
+                        assustam contatos que não são clientes.
+                      </p>
+                      <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0' }}>
+                        <input type="checkbox" checked={confirmouDedicado} onChange={(e) => setConfirmouDedicado(e.target.checked)} />
+                        <span>Confirmo que este é um número dedicado da empresa, não a linha pessoal de ninguém.</span>
+                      </label>
+                      <div className="sys-detail-actions">
+                        <button
+                          type="button"
+                          className="btn btn-acao"
+                          disabled={!confirmouDedicado}
+                          onClick={async () => {
+                            setConfirmarConexaoWa(false);
+                            await fetch('/api/whatsapp/connect', { method: 'POST' });
+                            await refreshBootstrap();
+                            await loadConnections();
+                            onToast('Gerando QR Code do WhatsApp…');
+                          }}
+                        >
+                          Confirmo, gerar QR Code
+                        </button>
+                        <button type="button" className="btn" onClick={() => setConfirmarConexaoWa(false)}>
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {data.whatsapp.qrDataUrl && (
                   <div className="sys-qr-wrap">
                     <img src={data.whatsapp.qrDataUrl} alt="QR Code para parear o WhatsApp" width={200} height={200} />
@@ -1494,8 +1538,18 @@ export function ConnectionsHub({
       )}
 
       {/* === SUB-ABA 4: TRAVAS (Bento Energy + Garimpo /travas) === */}
-      {subTab === 'travas' && guardrails && (
+      {subTab === 'travas' && (
         <div className="sys-guards">
+          {guardConfigError && (
+            <div className="sys-test-banner err" role="alert">
+              <AlertTriangle size={15} />
+              <span>
+                <strong>Envio bloqueado por segurança:</strong> a configuração de travas não pôde ser lida ({guardConfigError}).
+                Enquanto estiver assim, nenhuma mensagem sai — nem da IA, nem manual.
+              </span>
+            </div>
+          )}
+          {guardrails && (<>
           <div className="bento-grid-3">
             <article className="bento-card bento-dark-accent">
               <div className="bento-head">
@@ -1636,10 +1690,50 @@ export function ConnectionsHub({
               </div>
               <button type="button" className="btn btn-acao" onClick={() => saveGuardrailPatch('horario', { inicio: guardDraft.inicio, fim: guardDraft.fim, dias: guardDraft.dias })}>Salvar</button>
             </GuardCard>
+
+            <GuardCard
+              icon={<Timer size={16} />}
+              title="Espaçamento entre envios"
+              desc="Intervalo mínimo entre duas mensagens, para não parecer disparo em massa."
+              on={guardrails.espacamento.ligado}
+              status={guardrails.espacamento.ligado ? `Mínimo de ${guardrails.espacamento.minSeg}s entre envios.` : 'Desligado: envia em sequência.'}
+              onToggle={() => toggleGuardrail('espacamento')}
+              editing={editingGuardId === 'espacamento'}
+              onEdit={() => {
+                setEditingGuardId(editingGuardId === 'espacamento' ? null : 'espacamento');
+                setGuardDraft({ minSeg: guardrails.espacamento.minSeg });
+              }}
+            >
+              <label className="sys-field">
+                <span>Intervalo mínimo (segundos)</span>
+                <input type="number" min={0} max={600} className="mono" value={Number(guardDraft.minSeg ?? 45)} onChange={(e) => setGuardDraft({ minSeg: Number(e.target.value) })} />
+              </label>
+              <button type="button" className="btn btn-acao" onClick={() => saveGuardrailPatch('espacamento', { minSeg: Number(guardDraft.minSeg) || 0 })}>Salvar</button>
+            </GuardCard>
           </div>
 
           <h3 className="sys-col-title spaced">IA nas conversas & Dinheiro</h3>
           <div className="sys-guard-grid">
+            <GuardCard
+              icon={<Bot size={16} />}
+              title="Mensagens da IA por conversa"
+              desc="Trava a IA numa mesma conversa no dia, para ela não insistir com o cliente."
+              on={guardrails.iaPorConversa.ligado}
+              status={`Máximo de ${guardrails.iaPorConversa.valor} respostas por contato/dia.`}
+              onToggle={() => toggleGuardrail('iaPorConversa')}
+              editing={editingGuardId === 'iaPorConversa'}
+              onEdit={() => {
+                setEditingGuardId(editingGuardId === 'iaPorConversa' ? null : 'iaPorConversa');
+                setGuardDraft({ valor: guardrails.iaPorConversa.valor });
+              }}
+            >
+              <label className="sys-field">
+                <span>Respostas da IA por contato, por dia</span>
+                <input type="number" min={1} max={200} className="mono" value={Number(guardDraft.valor ?? 15)} onChange={(e) => setGuardDraft({ valor: Number(e.target.value) })} />
+              </label>
+              <button type="button" className="btn btn-acao" onClick={() => saveGuardrailPatch('iaPorConversa', { valor: Number(guardDraft.valor) || 15 })}>Salvar</button>
+            </GuardCard>
+
             <GuardCard
               icon={<Bot size={16} />}
               title="Mensagens da IA por dia"
@@ -1660,52 +1754,8 @@ export function ConnectionsHub({
               <button type="button" className="btn btn-acao" onClick={() => saveGuardrailPatch('iaPorDia', { valor: Number(guardDraft.valor) || 300 })}>Salvar</button>
             </GuardCard>
 
-            <GuardCard
-              icon={<Clock size={16} />}
-              title="Espera antes de responder"
-              desc="A IA aguarda um intervalo humano antes de disparar."
-              on={guardrails.iaAtraso.ligado}
-              status={`Entre ${guardrails.iaAtraso.minSeg} e ${guardrails.iaAtraso.maxSeg} s.`}
-              onToggle={() => toggleGuardrail('iaAtraso')}
-              editing={editingGuardId === 'iaAtraso'}
-              onEdit={() => {
-                setEditingGuardId(editingGuardId === 'iaAtraso' ? null : 'iaAtraso');
-                setGuardDraft({ minSeg: guardrails.iaAtraso.minSeg, maxSeg: guardrails.iaAtraso.maxSeg });
-              }}
-            >
-              <div className="sys-form-grid">
-                <label className="sys-field">
-                  <span>Mínimo (s)</span>
-                  <input type="number" min={1} className="mono" value={Number(guardDraft.minSeg ?? 6)} onChange={(e) => setGuardDraft((p) => ({ ...p, minSeg: Number(e.target.value) }))} />
-                </label>
-                <label className="sys-field">
-                  <span>Máximo (s)</span>
-                  <input type="number" min={1} className="mono" value={Number(guardDraft.maxSeg ?? 18)} onChange={(e) => setGuardDraft((p) => ({ ...p, maxSeg: Number(e.target.value) }))} />
-                </label>
-              </div>
-              <button type="button" className="btn btn-acao" onClick={() => saveGuardrailPatch('iaAtraso', { minSeg: Number(guardDraft.minSeg) || 6, maxSeg: Number(guardDraft.maxSeg) || 18 })}>Salvar</button>
-            </GuardCard>
-
-            <GuardCard
-              icon={<Wallet size={16} />}
-              title="Teto de gasto por dia"
-              desc="Ao bater o valor, IA e voz paga pausam até amanhã. Voz grátis segue ativa."
-              on={guardrails.teto.ligado}
-              status={guardrails.teto.ligado ? `Teto em R$ ${guardrails.teto.valorReais.toFixed(2)}/dia.` : 'Desligado: sem teto diário.'}
-              onToggle={() => toggleGuardrail('teto')}
-              editing={editingGuardId === 'teto'}
-              onEdit={() => {
-                setEditingGuardId(editingGuardId === 'teto' ? null : 'teto');
-                setGuardDraft({ valorReais: guardrails.teto.valorReais });
-              }}
-            >
-              <label className="sys-field">
-                <span>Valor máximo por dia (R$)</span>
-                <input type="number" min={1} step="1" className="mono" value={Number(guardDraft.valorReais ?? 25)} onChange={(e) => setGuardDraft({ valorReais: Number(e.target.value) })} />
-              </label>
-              <button type="button" className="btn btn-acao" onClick={() => saveGuardrailPatch('teto', { valorReais: Number(guardDraft.valorReais) || 25 })}>Salvar</button>
-            </GuardCard>
           </div>
+          </>)}
         </div>
       )}
 

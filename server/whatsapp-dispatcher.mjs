@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { getSetting } from './db.mjs';
 import { getDecryptedConnectionConfig } from './garimpo-system.mjs';
 import { sendWhatsAppText as sendBaileysText, getWhatsAppStatus } from './baileys.mjs';
+import { checkOutbound, recordOutbound, noteBlock } from './guardrails.mjs';
 
 function cleanDigits(phone) {
   return String(phone || '').replace(/\D/g, '');
@@ -16,10 +17,25 @@ export function getActiveWhatsAppProvider() {
   return 'baileys';
 }
 
-export async function sendWhatsAppTextUnified(phone, text) {
+export async function sendWhatsAppTextUnified(phone, text, options = {}) {
   const digits = cleanDigits(phone);
   if (!digits || !text) return { sent: false, reason: 'Telefone ou mensagem vazios.' };
 
+  // Travas operacionais antes de qualquer provedor. Falha fechada: se a
+  // configuração não puder ser lida, o envio não acontece.
+  const kind = options.kind === 'human' ? 'human' : 'ai';
+  const trava = checkOutbound({ phone: digits, kind });
+  if (!trava.allowed) {
+    noteBlock(digits, trava.reason);
+    return { sent: false, blocked: true, trava: trava.trava || 'desconhecida', reason: trava.reason };
+  }
+
+  const res = await enviarPeloProvedor(digits, text, phone);
+  if (res && res.sent) recordOutbound({ phone: digits, kind, provider: res.provider || null });
+  return res;
+}
+
+async function enviarPeloProvedor(digits, text, telefoneOriginal) {
   const provider = getActiveWhatsAppProvider();
 
   if (provider === 'meta') {
@@ -148,7 +164,7 @@ export async function sendWhatsAppTextUnified(phone, text) {
   }
 
   // Fallback: Baileys local (não oficial)
-  const res = await sendBaileysText(phone, text);
+  const res = await sendBaileysText(telefoneOriginal || digits, text);
   return { ...res, provider: 'baileys', official: false };
 }
 
