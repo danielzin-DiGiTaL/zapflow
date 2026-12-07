@@ -125,7 +125,7 @@ export function pickRuleReply({ text, name, isNew, lastAutoAt }) {
 const lastAuto = new Map(); // contactId -> timestamp da última automática de horário
 
 /**
- * @param {{ phone: string, name?: string, text: string, waId?: string, send: (text: string) => Promise<any> }} input
+ * @param {{ phone: string, name?: string, text: string, waId?: string, send: (text: string, options?: { kind?: string }) => Promise<any> }} input
  */
 export async function handleInboundMessage({ phone, name, text, waId, send }) {
   const clean = String(phone || '').replace(/\D/g, '');
@@ -156,7 +156,9 @@ export async function handleInboundMessage({ phone, name, text, waId, send }) {
     db.prepare(
       "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'ai', 'Resposta automática', ?, ?, ?)"
     ).run(uid('msg'), contact.id, rule.text, JSON.stringify({ automatica: true, regra: rule.kind }), new Date().toISOString());
-    await send(rule.text).catch(() => {});
+    // 'away' é o único tipo isento da janela de horário (com teto de 24h);
+    // todo o resto sai como 'ai' e respeita a janela.
+    await send(rule.text, { kind: rule.kind === 'fora-do-horario' ? 'away' : 'ai' }).catch(() => {});
     // Boas-vindas não bloqueia a IA; palavra-chave e fora do horário sim.
     if (rule.kind !== 'boas-vindas') return { contactId: contact.id, rule };
   }

@@ -23,6 +23,16 @@ export const DEFAULT_GUARDRAILS = {
 
 export const GUARDRAIL_IDS = Object.keys(DEFAULT_GUARDRAILS);
 
+// Tipos de envio:
+//   'ai'    — qualquer resposta automática de agente/IA
+//   'human' — mensagem que uma pessoa mandou pela tela
+//   'away'  — o aviso fixo de fora do horário. É o ÚNICO isento da janela
+//             de horário (o aviso existe justamente para quando ninguém
+//             atende), e continua sujeito a pausa, limite diário,
+//             espaçamento, modo teste e ao teto de 1 por contato/24h.
+// A IA nunca é isenta: fora da janela ela não responde.
+export const AVISO_AUSENCIA_JANELA_MS = 24 * 60 * 60 * 1000;
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS outbound_log (
     id TEXT PRIMARY KEY,
@@ -171,6 +181,15 @@ function countOutboundTodayForPhone(phone, kind) {
   ).length;
 }
 
+function jaAvisouNasUltimas24h(phone) {
+  const alvo = digits(phone);
+  const desde = new Date(Date.now() - AVISO_AUSENCIA_JANELA_MS).toISOString();
+  const rows = db
+    .prepare("SELECT phone, created_at FROM outbound_log WHERE kind = 'away' AND created_at >= ?")
+    .all(desde);
+  return rows.some((r) => digits(r.phone) === alvo);
+}
+
 function lastSendAt() {
   const r = db.prepare('SELECT MAX(created_at) AS ultimo FROM outbound_log').get();
   if (!r?.ultimo) return 0;
@@ -184,7 +203,7 @@ export function recordOutbound({ phone, kind = 'ai', provider = null } = {}) {
   db.prepare('INSERT INTO outbound_log (id, phone, kind, provider, created_at) VALUES (?, ?, ?, ?, ?)').run(
     uid('out'),
     clean,
-    kind === 'human' ? 'human' : 'ai',
+    kind === 'human' ? 'human' : kind === 'away' ? 'away' : 'ai',
     provider ? String(provider).slice(0, 40) : null,
     new Date().toISOString()
   );
@@ -223,7 +242,16 @@ export function checkOutbound({ phone, kind = 'ai' } = {}) {
     }
   }
 
-  if (cfg.horario.ligado) {
+  if (kind === 'away') {
+    // Único isento da janela, com teto próprio de 1 aviso por contato em 24h.
+    if (jaAvisouNasUltimas24h(clean)) {
+      return {
+        allowed: false,
+        trava: 'avisoAusencia',
+        reason: 'Envio bloqueado: este contato já recebeu o aviso de fora do horário nas últimas 24h.',
+      };
+    }
+  } else if (cfg.horario.ligado) {
     const { day, minutes } = nowInSaoPaulo();
     if (!cfg.horario.dias.includes(day)) {
       return { allowed: false, trava: 'horario', reason: 'Envio bloqueado: hoje não é dia de envio na janela configurada.' };

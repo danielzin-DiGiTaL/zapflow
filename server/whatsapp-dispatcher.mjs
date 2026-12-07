@@ -23,7 +23,7 @@ export async function sendWhatsAppTextUnified(phone, text, options = {}) {
 
   // Travas operacionais antes de qualquer provedor. Falha fechada: se a
   // configuração não puder ser lida, o envio não acontece.
-  const kind = options.kind === 'human' ? 'human' : 'ai';
+  const kind = options.kind === 'human' ? 'human' : options.kind === 'away' ? 'away' : 'ai';
   const trava = checkOutbound({ phone: digits, kind });
   if (!trava.allowed) {
     noteBlock(digits, trava.reason);

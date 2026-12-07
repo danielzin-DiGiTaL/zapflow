@@ -174,6 +174,56 @@ const snap = guardrailSnapshot();
 check('contador de envios do dia conta o que saiu', snap.metrics.sentToday === 1 && snap.metrics.aiToday === 1, JSON.stringify(snap.metrics));
 
 // ---------------------------------------------------------------------------
+// 8b. Aviso de ausência: única exceção à janela de horário, com teto de 24h
+limparEnvios();
+config({ horario: { ligado: true, inicio: '00:00', fim: '23:59', dias: [outroDia] } });
+r = checkOutbound({ phone: TELEFONE, kind: 'ai' });
+check('IA fora da janela continua bloqueada', r.allowed === false && r.trava === 'horario', JSON.stringify(r));
+r = checkOutbound({ phone: TELEFONE, kind: 'away' });
+check('aviso de ausência sai fora da janela', r.allowed === true, JSON.stringify(r));
+
+recordOutbound({ phone: TELEFONE, kind: 'away' });
+r = checkOutbound({ phone: TELEFONE, kind: 'away' });
+check('segundo aviso ao mesmo contato em 24h é bloqueado', r.allowed === false && r.trava === 'avisoAusencia', JSON.stringify(r));
+r = checkOutbound({ phone: OUTRO, kind: 'away' });
+check('outro contato ainda pode receber o aviso', r.allowed === true, JSON.stringify(r));
+
+limparEnvios();
+config({ horario: { ligado: true, inicio: '00:00', fim: '23:59', dias: [outroDia] }, pausa: { ligado: true } });
+r = checkOutbound({ phone: TELEFONE, kind: 'away' });
+check('pausa total bloqueia o aviso de ausência', r.allowed === false && r.trava === 'pausa', JSON.stringify(r));
+
+limparEnvios();
+config({ horario: { ligado: true, inicio: '00:00', fim: '23:59', dias: [outroDia] }, limiteDia: { ligado: true, valor: 1 } });
+recordOutbound({ phone: OUTRO, kind: 'ai' });
+r = checkOutbound({ phone: TELEFONE, kind: 'away' });
+check('limite diário também vale para o aviso', r.allowed === false && r.trava === 'limiteDia', JSON.stringify(r));
+
+limparEnvios();
+config({ horario: { ligado: true, inicio: '00:00', fim: '23:59', dias: [outroDia] }, modoTeste: { ligado: true, numeros: [OUTRO] } });
+r = checkOutbound({ phone: TELEFONE, kind: 'away' });
+check('modo teste também vale para o aviso', r.allowed === false && r.trava === 'modoTeste', JSON.stringify(r));
+
+limparEnvios();
+config({ horario: { ligado: true, inicio: '00:00', fim: '23:59', dias: [outroDia] }, espacamento: { ligado: true, minSeg: 60 } });
+recordOutbound({ phone: OUTRO, kind: 'human' });
+r = checkOutbound({ phone: TELEFONE, kind: 'away' });
+check('espaçamento também vale para o aviso', r.allowed === false && r.trava === 'espacamento', JSON.stringify(r));
+
+// aviso antigo (mais de 24h) libera de novo
+limparEnvios();
+config({ horario: { ligado: true, inicio: '00:00', fim: '23:59', dias: [outroDia] } });
+db.prepare('INSERT INTO outbound_log (id, phone, kind, provider, created_at) VALUES (?, ?, ?, ?, ?)').run(
+  'out_aviso_antigo',
+  TELEFONE,
+  'away',
+  null,
+  new Date(Date.now() - 25 * 3600 * 1000).toISOString()
+);
+r = checkOutbound({ phone: TELEFONE, kind: 'away' });
+check('aviso com mais de 24h libera o próximo', r.allowed === true, JSON.stringify(r));
+
+// ---------------------------------------------------------------------------
 // 9. O envio real passa pela trava (dispatcher)
 config({ pausa: { ligado: true } });
 const { sendWhatsAppTextUnified } = await import('../server/whatsapp-dispatcher.mjs');
@@ -183,6 +233,37 @@ check('dispatcher não envia com pausa ligada', envio.sent === false && envio.bl
 config();
 const envio2 = await sendWhatsAppTextUnified(TELEFONE, 'teste sem trava');
 check('dispatcher chega ao provedor quando nada bloqueia', envio2.blocked !== true, JSON.stringify(envio2));
+
+// ---------------------------------------------------------------------------
+// 10. O inbound marca o aviso de ausência como 'away' (e não como IA)
+limparEnvios();
+config();
+setSetting('auto_reply_rules', {
+  enabled: true,
+  aiFallback: true,
+  cooldownMin: 0,
+  welcome: { enabled: false, text: 'boas-vindas' },
+  away: { enabled: true, inicio: '08:00', inicio: '08:00', start: '08:00', end: '08:01', dias: [outroDia], text: 'Estamos fora do horário.' },
+  keywords: [],
+});
+const { handleInboundMessage } = await import('../server/inbound.mjs');
+const enviados = [];
+await handleInboundMessage({
+  phone: '5511977776666',
+  name: 'Teste Aviso',
+  text: 'oi, alguém aí?',
+  send: async (texto, opts) => { enviados.push({ texto, kind: opts?.kind || null }); return { sent: true }; },
+});
+check(
+  'inbound envia o aviso de ausência marcado como away',
+  enviados.length === 1 && enviados[0].kind === 'away',
+  JSON.stringify(enviados)
+);
+check(
+  'inbound não aciona a IA quando o aviso está fora do horário',
+  enviados.length === 1,
+  JSON.stringify(enviados)
+);
 
 // ---------------------------------------------------------------------------
 console.log(`\n${passou} passaram, ${falhas.length} falharam`);

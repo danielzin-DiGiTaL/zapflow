@@ -353,7 +353,7 @@ app.post('/api/whatsapp/disconnect', async (req, res) => res.json(await disconne
 
 registerWhatsAppWebhookRoutes(app, {
   onIncomingMessage: ({ phone, name, text }) =>
-    handleInboundMessage({ phone, name, text, send: (reply) => sendWhatsAppText(phone, reply) }),
+    handleInboundMessage({ phone, name, text, send: (reply, opts) => sendWhatsAppText(phone, reply, opts) }),
 });
 
 // --- Resposta automática por regras ---
