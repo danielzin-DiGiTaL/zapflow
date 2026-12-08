@@ -73,15 +73,27 @@ function normalizeDoc(raw) {
   return digits(raw).slice(0, 14);
 }
 
+// Telefone gravado sem máscara, para comparar com o que chega da API.
+const PHONE_NORMALIZED_SQL =
+  "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), '-', ''), ' ', ''), '.', ''), '(', ''), ')', '')";
+
 function findContactByPhone(phone) {
-  return db
-    .prepare(
-      `SELECT * FROM contacts
-       WHERE phone = ?
-          OR REPLACE(REPLACE(REPLACE(REPLACE(phone, '+', ''), '-', ''), ' ', ''), '.', '') = ?
-       LIMIT 1`
-    )
-    .get(phone, phone);
+  // Aceita base antiga com número local (sem 55) ou com máscara.
+  const candidates = [phone];
+  if (phone.startsWith('55') && phone.length >= 12) {
+    candidates.push(phone.slice(-11), phone.slice(-10));
+  }
+  const stmt = db.prepare(
+    `SELECT * FROM contacts
+     WHERE phone = ?
+        OR ${PHONE_NORMALIZED_SQL} = ?
+     LIMIT 1`
+  );
+  for (const candidate of candidates) {
+    const found = stmt.get(candidate, candidate);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 function mergeDossier(currentJson, patch) {
