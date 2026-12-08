@@ -86,6 +86,11 @@ import { destaqueAtual, mostrarDestaque } from './components/Destaque';
 import { emitZapFlowSync, subscribeZapFlowSync } from './lib/liveSync';
 import { AGENT_SKILLS } from './agent-skills';
 import type { SystemSubTab } from './components/ConnectionsHub';
+// Estes três também são importados direto por CentralMultiempresa e ConexoesDaEmpresa:
+// carregar por import estático mantém tudo num arquivo só, sem aviso de chunk duplicado.
+import { ConnectionsHub } from './components/ConnectionsHub';
+import { GestaoModule } from './components/GestaoModule';
+import { EquipeOperacao } from './components/EquipeOperacao';
 import { AvisosSino } from './components/AvisosSino';
 import { CronometroTopo } from './components/Horas';
 import { copyToClipboard } from './lib/clipboard';
@@ -136,10 +141,8 @@ function lazyNamed<M, K extends keyof M>(load: () => Promise<M>, key: K): M[K] {
 const WorkflowCanvas = lazyNamed(() => import('./components/WorkflowCanvas'), 'WorkflowCanvas');
 const CustomersModule = lazyNamed(() => import('./components/CustomersModule'), 'CustomersModule');
 const ProcessosModule = lazyNamed(() => import('./components/ProcessosModule'), 'ProcessosModule');
-const GestaoModule = lazyNamed(() => import('./components/GestaoModule'), 'GestaoModule');
 const ContratosModule = lazyNamed(() => import('./components/ContratosModule'), 'ContratosModule');
 const MesaModule = lazyNamed(() => import('./components/MesaModule'), 'MesaModule');
-const EquipeOperacao = lazyNamed(() => import('./components/EquipeOperacao'), 'EquipeOperacao');
 const TrackingModule = lazyNamed(() => import('./components/TrackingModule'), 'TrackingModule');
 const FinanceModule = lazyNamed(() => import('./components/FinanceModule'), 'FinanceModule');
 const KanbanModule = lazyNamed(() => import('./components/KanbanModule'), 'KanbanModule');
@@ -162,7 +165,6 @@ const TITULO_REDE: Record<RedeSecao, [string, string]> = {
   auditoria: ['Auditoria', 'Tudo que a equipe fez, em ordem. Nada aqui pode ser alterado nem apagado.'],
 };
 const PedagioModule = lazyNamed(() => import('./components/PedagioModule'), 'PedagioModule');
-const ConnectionsHub = lazyNamed(() => import('./components/ConnectionsHub'), 'ConnectionsHub');
 import {
   AudioWave,
   EnergyBar,
