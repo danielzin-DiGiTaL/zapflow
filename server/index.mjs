@@ -38,6 +38,7 @@ import { playbooksForBootstrap, CRM_MODULES } from './niche-playbooks.mjs';
 import { consultQuery, CONSULT_SUGGESTIONS, getMindMap, applyConsultAction } from './consult.mjs';
 import { registerTrackingRoutes } from './tracking.mjs';
 import { registerSystemRoutes, readSystemConfig } from './garimpo-system.mjs';
+import { registerContactsApiRoutes } from './contacts-api.mjs';
 import { registerDocTemplateRoutes } from './doc-templates.mjs';
 import { registerFinanceV3Routes } from './finance-routes-v3.mjs';
 import { computeFinancialOverview, syncLegacyExpenseToFinance, syncOrderToFinance } from './finance-v3.mjs';
@@ -100,6 +101,10 @@ app.use('/api/media', express.static(MEDIA_DIR));
 registerTrackingRoutes(app, {
   getConnectedNumber: () => String(getWhatsAppStatus()?.connectedUser?.id || '').split(/[:@]/)[0],
 });
+
+// --- Contato por API (site/Console): só a ficha, sem pedido e sem mensagem ---
+// Registrado antes das rotas de sistema para ser o dono de POST /api/v1/contacts.
+registerContactsApiRoutes(app);
 
 // --- Conexões, API e chaves, Conta/Sistema, Travas e Onboarding (Garimpo -> ZapFlow) ---
 registerSystemRoutes(app, {
