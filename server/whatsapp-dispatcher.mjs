@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { getSetting, setSetting, comUnidade } from './db.mjs';
 import { getDecryptedConnectionConfig } from './garimpo-system.mjs';
 import { getWhatsAppStatus } from './baileys.mjs';
+import { checkOutbound, recordOutbound, noteBlock } from './guardrails.mjs';
 import {
   enviarPorApi,
   enviarTexto,
@@ -58,10 +59,19 @@ export async function sendWhatsAppTextUnified(phone, text, opts = {}) {
     return { ...r, official: r.provider === 'meta' };
   }
 
-  // Configuração antiga (um provedor só, em Conexões).
+  // Configuração antiga (um provedor só, em Conexões): também passa pelas travas.
   const provider = getActiveWhatsAppProvider();
   if (provider === 'baileys') return { sent: false, provider: 'baileys', official: false, reason: 'WhatsApp não conectado (salvo na inbox local).' };
-  return enviarPorApi(provider, getDecryptedConnectionConfig('whatsapp', provider), digits, text);
+  const kind = opts.kind === 'human' ? 'human' : opts.kind === 'away' ? 'away' : 'ai';
+  const trava = checkOutbound({ phone: digits, kind });
+  if (!trava.allowed) {
+    noteBlock(digits, trava.reason);
+    return { sent: false, blocked: true, trava: trava.trava || 'desconhecida', reason: trava.reason };
+  }
+  if (trava.esperarMs) await new Promise((r) => setTimeout(r, trava.esperarMs));
+  const res = await enviarPorApi(provider, getDecryptedConnectionConfig('whatsapp', provider), digits, text);
+  if (res?.sent) recordOutbound({ phone: digits, kind, provider });
+  return res;
 }
 
 export function getWhatsAppStatusUnified() {

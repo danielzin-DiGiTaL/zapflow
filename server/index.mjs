@@ -544,7 +544,7 @@ registerWhatsAppWebhookRoutes(app, {
       waId,
       numeroId: numero?.id || null,
       respostaAutomatica: numero ? Boolean(numero.resposta_automatica) : true,
-      send: (reply) => sendWhatsAppText(phone, reply, { numeroId: numero?.id || null }),
+      send: (reply, o = {}) => sendWhatsAppText(phone, reply, { numeroId: numero?.id || null, kind: o.kind }),
     }),
 });
 registerNumerosRoutes(app);
@@ -1268,7 +1268,7 @@ app.post('/api/contacts/:id/pix', async (req, res) => {
   if (!pix.ok) return res.status(400).json(pix);
 
   const msgBody = `Cobrança Pix gerada — R$ ${pix.amount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}\n${pix.description}\n\nCopia e Cola:\n${pix.brCode}`;
-  const wa = await sendWhatsAppText(contact.phone, msgBody);
+  const wa = await sendWhatsAppText(contact.phone, msgBody, { kind: 'human' });
   const now = new Date().toISOString();
   const mid = uid('msg');
   db.prepare(
@@ -1302,7 +1302,7 @@ app.post('/api/contacts/:id/send', async (req, res) => {
   const autor = autorDaMensagem(req);
   const numero = numeroDoTelefone(contact.phone);
   const saida = numero?.assinar && autor.autorId ? `*${autor.autorNome}:*\n${text}` : text;
-  const wa = await sendWhatsAppText(contact.phone, saida, { typing: false }); // escrita pelo atendente: sai na hora
+  const wa = await sendWhatsAppText(contact.phone, saida, { typing: false, kind: 'human' }); // escrita pelo atendente: sai na hora
   const mid = uid('msg');
   db.prepare('INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
     mid, contact.id, 'human', autor.autorNome || 'Você', text, JSON.stringify({ ...wa, ...autor }), now
@@ -1498,7 +1498,7 @@ app.post('/api/contacts/:id/followup', async (req, res) => {
   const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(req.params.id);
   if (!contact) return res.status(404).json({ error: 'Contato não encontrado' });
   const text = String(req.body?.text || '').trim() || (await buildFollowupText(contact)).text;
-  const wa = await sendWhatsAppText(contact.phone, text);
+  const wa = await sendWhatsAppText(contact.phone, text, { kind: 'human' });
   const now = new Date().toISOString();
   db.prepare('INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
     uid('msg'), contact.id, 'ai', 'Lia · Follow-up & Marketing', text, JSON.stringify(wa), now
@@ -1652,7 +1652,7 @@ app.post('/api/suppliers/:id/order-restock', async (req, res) => {
       ? items.map((p) => `- ${p.name}: estoque atual ${p.stock} un. (repor para ${Math.max(p.min_stock * 3, 15)} un.)`).join('\n')
       : customNote || '- Reposição padrão de insumos';
   const msg = `Olá ${sup.name}! Pedido automático de reposição de estoque:\n\n${listText}\n\nPode confirmar disponibilidade e prazo de entrega?`;
-  const wa = await sendWhatsAppText(sup.phone, msg);
+  const wa = await sendWhatsAppText(sup.phone, msg, { kind: 'human' });
   res.json({ ok: true, supplier: sup.name, message: msg, ...wa });
 });
 
@@ -1814,7 +1814,7 @@ app.post('/api/daily-close/send', async (req, res) => {
   const phone = String(req.body?.phone || '').replace(/\D/g, '');
   if (!phone) return res.status(400).json({ error: 'Informe o seu número de WhatsApp para receber o fechamento.' });
   const close = computeDailyClose();
-  const wa = await sendWhatsAppText(phone, close.summaryText);
+  const wa = await sendWhatsAppText(phone, close.summaryText, { kind: 'human' });
   res.json({ ok: true, close, ...wa });
 });
 
@@ -1889,7 +1889,7 @@ app.post('/api/proposals/:id/send', async (req, res) => {
   if (prop.status !== 'draft') return res.status(409).json({ ok: false, error: 'Esta proposta já saiu do estado de rascunho.' });
   const contact = db.prepare('SELECT * FROM contacts WHERE id = ?').get(prop.contact_id);
   if (!contact) return res.status(404).json({ error: 'Contato não encontrado' });
-  const wa = await sendWhatsAppText(contact.phone, prop.content_md);
+  const wa = await sendWhatsAppText(contact.phone, prop.content_md, { kind: 'human' });
   if (!wa.sentViaWhatsApp) return res.status(409).json({ ok: false, error: wa.reason || 'WhatsApp não conectado.', ...wa });
   const now = new Date().toISOString();
   db.prepare("UPDATE proposals SET status = 'sent' WHERE id = ?").run(prop.id);

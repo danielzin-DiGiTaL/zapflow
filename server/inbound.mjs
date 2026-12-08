@@ -127,9 +127,9 @@ export function pickRuleReply({ text, name, isNew, lastAutoAt }) {
 const lastAuto = new Map(); // contactId -> timestamp da última automática de horário
 
 // Envia sem derrubar o fluxo, mas devolve o resultado (o erro não some).
-async function sendSafely(send, text) {
+async function sendSafely(send, text, kind = 'ai') {
   try {
-    return (await send(text)) || {};
+    return (await send(text, { kind })) || {};
   } catch (err) {
     console.error('[inbound] falha ao enviar resposta:', err?.message || err);
     return { sent: false, reason: err?.message || 'Erro ao enviar.' };
@@ -357,11 +357,13 @@ export async function handleInboundMessage({ phone, name, text, waId, send, meta
   const rule = pickRuleReply({ text: body, name: contact.name, isNew, lastAutoAt: lastAuto.get(`${unidadeAtualId()}:${contact.id}`) });
   if (rule) {
     if (rule.kind === 'fora-do-horario') lastAuto.set(`${unidadeAtualId()}:${contact.id}`, Date.now());
+    // O aviso de fora do horário é o único envio isento da janela (com teto de 1 por contato/24h).
+    const kindDaRegra = rule.kind === 'fora-do-horario' ? 'away' : 'ai';
     const ruleMsgId = uid('msg');
     db.prepare(
       "INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, 'ai', 'Resposta automática', ?, ?, ?)"
     ).run(ruleMsgId, contact.id, rule.text, JSON.stringify({ automatica: true, regra: rule.kind }), new Date().toISOString());
-    recordSendResult(ruleMsgId, await sendSafely(send, rule.text));
+    recordSendResult(ruleMsgId, await sendSafely(send, rule.text, kindDaRegra));
     // Boas-vindas não bloqueia a IA; palavra-chave e fora do horário sim.
     if (rule.kind !== 'boas-vindas') return { contactId: contact.id, rule };
   }

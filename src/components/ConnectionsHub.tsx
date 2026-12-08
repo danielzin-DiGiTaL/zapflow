@@ -34,6 +34,7 @@ import {
   User,
   Users,
   Volume2,
+  Timer,
   Wallet,
   X,
 } from 'lucide-react';
@@ -1692,7 +1693,7 @@ export function ConnectionsHub({
             <GuardCard
               icon={<Shield size={16} />}
               title="Pausar os robôs"
-              desc="Agentes e IA não enviam nada sozinhos. As respostas viram rascunho para aprovação."
+              desc="Agentes e IA não enviam nada sozinhos: a conversa fica esperando um atendente."
               on={guardrails.pausa.ligado}
               status={guardrails.pausa.ligado ? 'Pausado: nada sai sozinho.' : 'Rodando normalmente.'}
               onToggle={() => toggleGuardrail('pausa')}
@@ -1744,6 +1745,32 @@ export function ConnectionsHub({
             </GuardCard>
 
             <GuardCard
+              icon={<Timer size={16} />}
+              title="Intervalo entre envios"
+              desc="Cada envio automático espera esse intervalo antes de sair."
+              on={guardrails.espacamento.ligado}
+              status={guardrails.espacamento.ligado ? `De ${guardrails.espacamento.minSeg}s a ${guardrails.espacamento.maxSeg}s entre uma mensagem e outra.` : 'Desligado: sai na hora.'}
+              onToggle={() => toggleGuardrail('espacamento')}
+              editing={editingGuardId === 'espacamento'}
+              onEdit={() => {
+                setEditingGuardId(editingGuardId === 'espacamento' ? null : 'espacamento');
+                setGuardDraft({ minSeg: guardrails.espacamento.minSeg, maxSeg: guardrails.espacamento.maxSeg });
+              }}
+            >
+              <div className="sys-form-grid">
+                <label className="sys-field">
+                  <span>Mínimo (segundos)</span>
+                  <input type="number" min={0} max={3600} className="mono" value={Number(guardDraft.minSeg ?? 3)} onChange={(e) => setGuardDraft((p) => ({ ...p, minSeg: Number(e.target.value) }))} />
+                </label>
+                <label className="sys-field">
+                  <span>Máximo (segundos)</span>
+                  <input type="number" min={0} max={3600} className="mono" value={Number(guardDraft.maxSeg ?? 10)} onChange={(e) => setGuardDraft((p) => ({ ...p, maxSeg: Number(e.target.value) }))} />
+                </label>
+              </div>
+              <button type="button" className="btn btn-acao" onClick={() => saveGuardrailPatch('espacamento', { minSeg: Number(guardDraft.minSeg), maxSeg: Number(guardDraft.maxSeg) })}>Salvar</button>
+            </GuardCard>
+
+            <GuardCard
               icon={<Clock size={16} />}
               title="Horário de envio"
               desc="Fora deste horário nada sai sozinho (horário de Brasília)."
@@ -1788,6 +1815,26 @@ export function ConnectionsHub({
 
           <h3 className="sys-col-title spaced">IA nas conversas & Dinheiro</h3>
           <div className="sys-guard-grid">
+            <GuardCard
+              icon={<MessageSquare size={16} />}
+              title="Mensagens da IA na mesma conversa"
+              desc="Teto de respostas automáticas para um mesmo cliente no dia."
+              on={guardrails.iaPorConversa.ligado}
+              status={guardrails.iaPorConversa.ligado ? `Até ${guardrails.iaPorConversa.valor} por conversa, por dia.` : 'Desligado: sem teto por conversa.'}
+              onToggle={() => toggleGuardrail('iaPorConversa')}
+              editing={editingGuardId === 'iaPorConversa'}
+              onEdit={() => {
+                setEditingGuardId(editingGuardId === 'iaPorConversa' ? null : 'iaPorConversa');
+                setGuardDraft({ valor: guardrails.iaPorConversa.valor });
+              }}
+            >
+              <label className="sys-field">
+                <span>Respostas por conversa</span>
+                <input type="number" min={1} max={200} className="mono" value={Number(guardDraft.valor ?? 15)} onChange={(e) => setGuardDraft({ valor: Number(e.target.value) })} />
+              </label>
+              <button type="button" className="btn btn-acao" onClick={() => saveGuardrailPatch('iaPorConversa', { valor: Number(guardDraft.valor) || 15 })}>Salvar</button>
+            </GuardCard>
+
             <GuardCard
               icon={<Bot size={16} />}
               title="Mensagens da IA por dia"

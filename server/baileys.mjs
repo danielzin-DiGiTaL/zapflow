@@ -67,12 +67,12 @@ export async function disconnectWhatsApp(wipeSession = false) {
 }
 
 /** @param {{ typing?: boolean, numeroId?: string }} [opts] typing=false: escrita por uma pessoa, sai sem simular digitação. */
-export async function sendWhatsAppText(phone, text, { typing = true, numeroId = null } = {}) {
-  const r = await enviarTexto(numeroDoTelefone(phone, numeroId), phone, text, { typing });
+export async function sendWhatsAppText(phone, text, { typing = true, numeroId = null, kind = 'ai' } = {}) {
+  const r = await enviarTexto(numeroDoTelefone(phone, numeroId), phone, text, { typing, kind });
   return { sentViaWhatsApp: Boolean(r.sent), waId: r.waId || null, reason: r.reason, numeroId: r.numeroId || null };
 }
 
-export async function sendWhatsAppAudio(phone, filePath, { numeroId = null } = {}) {
-  const r = await enviarAudio(numeroDoTelefone(phone, numeroId), phone, filePath);
+export async function sendWhatsAppAudio(phone, filePath, { numeroId = null, kind = 'ai' } = {}) {
+  const r = await enviarAudio(numeroDoTelefone(phone, numeroId), phone, filePath, { kind });
   return { sentViaWhatsApp: Boolean(r.sent), waId: r.waId || null, reason: r.reason, numeroId: r.numeroId || null };
 }

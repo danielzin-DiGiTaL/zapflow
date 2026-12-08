@@ -78,7 +78,7 @@ export function urlDoLink(token, req = null) {
 
 /** Manda pelo WhatsApp e guarda na conversa (como mensagem da equipe). Devolve o resultado do envio. */
 export async function mandarAoCliente(cliente, texto, { quem = 'ZapFlow', meta = {} } = {}) {
-  const wa = await sendWhatsAppTextUnified(cliente.phone, texto).catch((e) => ({ sent: false, reason: e.message }));
+  const wa = await sendWhatsAppTextUnified(cliente.phone, texto, { kind: 'human' }).catch((e) => ({ sent: false, reason: e.message }));
   const t = new Date().toISOString();
   db.prepare('INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(uid('msg'), cliente.id, 'human', quem, texto, JSON.stringify({ ...meta, ...wa }), t);
   db.prepare('UPDATE contacts SET last_message_at = ? WHERE id = ?').run(t, cliente.id);

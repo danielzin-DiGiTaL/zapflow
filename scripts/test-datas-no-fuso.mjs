@@ -78,15 +78,15 @@ function appFalso() {
   return { app, chamar };
 }
 
-// --- Garimpo: travas contam as mensagens de hoje ---
-db.prepare('DELETE FROM messages').run(); // o banco de teste já traz mensagens de exemplo criadas "agora"
-const contato = db.prepare("INSERT INTO contacts (id, name, phone, created_at) VALUES ('c_fuso', 'Fulano', '5511999990000', ?)");
-contato.run(ONTEM_NOITE);
-const msg = db.prepare("INSERT INTO messages (id, contact_id, sender, body, created_at) VALUES (?, 'c_fuso', ?, 'oi', ?)");
-msg.run('m1', 'ai', HOJE_NOITE);
-msg.run('m2', 'human', HOJE_NOITE);
-msg.run('m3', 'ai', ONTEM_NOITE);
-msg.run('m4', 'human', HOJE_MANHA);
+// --- Garimpo: travas contam os envios automáticos de hoje (registro de envio) ---
+// O contador do painel é o mesmo que a trava de limite diário usa para bloquear,
+// e o "dia" é o de Brasília, não o do servidor.
+db.prepare('DELETE FROM outbound_log').run();
+const env = db.prepare("INSERT INTO outbound_log (id, phone, kind, provider, created_at) VALUES (?, '5511999990000', ?, 'teste', ?)");
+env.run('o1', 'ai', HOJE_NOITE);
+env.run('o2', 'away', HOJE_NOITE);
+env.run('o3', 'ai', ONTEM_NOITE);
+env.run('o4', 'away', HOJE_MANHA);
 {
   const { registerSystemRoutes } = await import('../server/garimpo-system.mjs');
   const { app, chamar } = appFalso();

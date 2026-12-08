@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, getSetting, setSetting, uid, comUnidade, inicioDoDiaLocal } from './db.mjs';
+import { saveGuardrail, guardrailSnapshot } from './guardrails.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -634,18 +635,6 @@ export function removeProfileAvatar() {
   return { ok: true, config: next };
 }
 
-const DEFAULT_GUARDRAILS = {
-  pausa: { ligado: false },
-  modoTeste: { ligado: false, numeros: [] },
-  limiteDia: { ligado: true, valor: 120 },
-  espacamento: { ligado: true, minSeg: 45, maxSeg: 180 },
-  horario: { ligado: true, inicio: '08:00', fim: '20:00', dias: [1, 2, 3, 4, 5] },
-  iaPorConversa: { ligado: true, valor: 15 },
-  iaPorDia: { ligado: true, valor: 300 },
-  iaAtraso: { ligado: true, minSeg: 6, maxSeg: 18 },
-  teto: { ligado: false, valorReais: 25 },
-};
-
 function readConnectionsStore() {
   return getSetting('garimpo_connections', { active: {}, providers: {} });
 }
@@ -677,18 +666,6 @@ export function readSystemConfig() {
     ...saved,
     operators: Array.isArray(saved.operators) && saved.operators.length ? saved.operators : DEFAULT_SYSTEM_CONFIG.operators,
   };
-}
-
-function readGuardrails() {
-  const saved = getSetting('guardrails_config', null);
-  if (!saved) return structuredClone(DEFAULT_GUARDRAILS);
-  const merged = structuredClone(DEFAULT_GUARDRAILS);
-  for (const k of Object.keys(merged)) {
-    if (saved[k] && typeof saved[k] === 'object') {
-      merged[k] = { ...merged[k], ...saved[k] };
-    }
-  }
-  return merged;
 }
 
 function getBaseUrl(req) {
@@ -1149,24 +1126,21 @@ export function registerSystemRoutes(app, deps) {
 
   // --- Travas Operacionais (Garimpo /travas) ---
   app.get('/api/system/guardrails', (_req, res) => {
-    const desde = inicioDoDiaLocal();
-    const sentToday = db.prepare("SELECT COUNT(*) as c FROM messages WHERE sender IN ('ai','human') AND created_at >= ?").get(desde)?.c || 0;
-    const aiToday = db.prepare("SELECT COUNT(*) as c FROM messages WHERE sender = 'ai' AND created_at >= ?").get(desde)?.c || 0;
-    res.json({
-      ok: true,
-      guardrails: readGuardrails(),
-      metrics: { sentToday, aiToday },
-    });
+    // Contadores vêm do registro real de envio (não das mensagens salvas):
+    // é o mesmo número que as travas usam para bloquear.
+    const snap = guardrailSnapshot();
+    if (!snap.ok) return res.status(500).json({ ok: false, error: snap.configError, metrics: snap.metrics });
+    res.json({ ok: true, guardrails: snap.guardrails, metrics: snap.metrics });
   });
 
   app.patch('/api/system/guardrails/:id', (req, res) => {
-    const id = req.params.id;
-    const current = readGuardrails();
-    if (!current[id]) return res.status(404).json({ ok: false, error: 'Trava não encontrada.' });
-    const patch = req.body || {};
-    current[id] = { ...current[id], ...patch };
-    setSetting('guardrails_config', current);
-    res.json({ ok: true, guardrails: current });
+    try {
+      const guardrails = saveGuardrail(req.params.id, req.body || {});
+      res.json({ ok: true, guardrails });
+    } catch (err) {
+      const status = err?.statusCode === 404 ? 404 : 400;
+      res.status(status).json({ ok: false, error: err?.message || 'Não deu para salvar a trava.' });
+    }
   });
 
   // --- Onboarding (Garimpo /instalar) ---

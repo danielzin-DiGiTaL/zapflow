@@ -23,6 +23,7 @@ import { CONNECTION_GROUPS, decryptSecret, encryptSecret } from './garimpo-syste
 import { handleInboundMessage, recordOutgoingFromPhone } from './inbound.mjs';
 import { mensagemDaMidia } from './midia-recebida.mjs';
 import { transcribeAudio } from './transcribe.mjs';
+import { checkOutbound, recordOutbound, noteBlock } from './guardrails.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
@@ -399,8 +400,8 @@ async function receberDoQr(numero, m) {
     skipAutomation: semTexto,
     numeroId: numero.id,
     respostaAutomatica: Boolean(numero.resposta_automatica),
-    send: async (text) => {
-      const r = await enviarTexto(numero, m.telefone, text, { jid: m.remoteJid });
+    send: async (text, o = {}) => {
+      const r = await enviarTexto(numero, m.telefone, text, { jid: m.remoteJid, kind: o.kind });
       return { sent: r.sent, waId: r.waId, reason: r.reason };
     },
   });
@@ -519,23 +520,45 @@ export async function enviarPorApi(prov, cfg, phone, text) {
 }
 
 /** Manda texto por um número. Nunca lança: devolve { sent, reason }. */
-export async function enviarTexto(numero, phone, text, { typing = true, jid = null } = {}) {
+export async function enviarTexto(numero, phone, text, { typing = true, jid = null, kind = 'ai' } = {}) {
   if (!numero) return { sent: false, reason: 'Nenhum número de WhatsApp cadastrado nesta unidade.' };
-  if (numero.provedor !== 'baileys') return { ...(await enviarPorApi(numero.provedor, configAberta(numero), phone, text)), numeroId: numero.id };
+  // Travas operacionais valem aqui: é por onde passa todo envio real, por
+  // qualquer provedor e por qualquer caminho (tela, IA, automação, MCP).
+  const trava = checkOutbound({ phone, kind });
+  if (!trava.allowed) {
+    noteBlock(phone, trava.reason);
+    return { sent: false, blocked: true, trava: trava.trava || 'desconhecida', reason: trava.reason, numeroId: numero.id };
+  }
+  if (trava.esperarMs) await new Promise((r) => setTimeout(r, trava.esperarMs));
+  if (numero.provedor !== 'baileys') {
+    const r = await enviarPorApi(numero.provedor, configAberta(numero), phone, text);
+    if (r?.sent) recordOutbound({ phone, kind, provider: numero.provedor });
+    return { ...r, numeroId: numero.id };
+  }
   const est = processos.get(chave(unidadeAtualId(), numero.id));
   if (!est?.proc || est.status !== 'connected') return { sent: false, provider: 'baileys', numeroId: numero.id, reason: `O número "${numero.nome}" não está conectado (mensagem salva na conversa).` };
   const r = await pedirAoProcesso(est, { tipo: 'enviar', jid: jid || jidForPhone(phone), conteudo: { text: String(text) }, digitacao: typing ? String(text).length : -1 });
-  return r.ok ? { sent: true, provider: 'baileys', numeroId: numero.id, waId: r.waId || null } : { sent: false, provider: 'baileys', numeroId: numero.id, reason: r.erro };
+  if (!r.ok) return { sent: false, provider: 'baileys', numeroId: numero.id, reason: r.erro };
+  recordOutbound({ phone, kind, provider: 'baileys' });
+  return { sent: true, provider: 'baileys', numeroId: numero.id, waId: r.waId || null };
 }
 
 /** Áudio (mensagem de voz). Só os números por QR mandam áudio por enquanto. */
-export async function enviarAudio(numero, phone, filePath) {
+export async function enviarAudio(numero, phone, filePath, { kind = 'ai' } = {}) {
   if (!numero) return { sent: false, reason: 'Nenhum número de WhatsApp cadastrado nesta unidade.' };
+  const trava = checkOutbound({ phone, kind });
+  if (!trava.allowed) {
+    noteBlock(phone, trava.reason);
+    return { sent: false, blocked: true, trava: trava.trava || 'desconhecida', reason: trava.reason, numeroId: numero.id };
+  }
+  if (trava.esperarMs) await new Promise((r) => setTimeout(r, trava.esperarMs));
   if (numero.provedor !== 'baileys') return { sent: false, numeroId: numero.id, reason: `Áudio ainda não sai por ${provedor(numero.provedor)?.nome || numero.provedor} (salvo na conversa).` };
   const est = processos.get(chave(unidadeAtualId(), numero.id));
   if (!est?.proc || est.status !== 'connected') return { sent: false, numeroId: numero.id, reason: `O número "${numero.nome}" não está conectado (áudio salvo na conversa).` };
   const r = await pedirAoProcesso(est, { tipo: 'enviar', jid: jidForPhone(phone), conteudo: { audio: fs.readFileSync(filePath), mimetype: 'audio/mpeg', ptt: true }, digitacao: 40, presenca: 'recording' });
-  return r.ok ? { sent: true, numeroId: numero.id, waId: r.waId || null } : { sent: false, numeroId: numero.id, reason: r.erro };
+  if (!r.ok) return { sent: false, numeroId: numero.id, reason: r.erro };
+  recordOutbound({ phone, kind, provider: 'baileys-audio' });
+  return { sent: true, numeroId: numero.id, waId: r.waId || null };
 }
 
 // ─── Webhook ────────────────────────────────────────────────────────────────

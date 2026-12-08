@@ -118,7 +118,7 @@ export function registerAtendimentoRoutes(app) {
       if (acao === 'finalizar' && enc.ligada && !c.finalizada_em && req.body?.semMensagem !== true && c.phone) {
         const autor = autorDaMensagem(req);
         const texto = textoDeEncerramento(enc.texto, { cliente: c.name, atendente: c.atendente_nome || autor.autorNome });
-        const wa = await sendWhatsAppTextUnified(c.phone, texto, { typing: false });
+        const wa = await sendWhatsAppTextUnified(c.phone, texto, { typing: false, kind: 'human' });
         db.prepare('INSERT INTO messages (id, contact_id, sender, agent_name, body, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
           uid('msg'),
           c.id,
