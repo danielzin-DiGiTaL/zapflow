@@ -5,6 +5,7 @@ interface Keyword {
   id: string;
   words: string;
   reply: string;
+  tag?: string;
   enabled: boolean;
 }
 
@@ -204,6 +205,12 @@ export const AutoReplyPanel: React.FC<{ onClose: () => void; onToast?: (msg: str
                   </button>
                 </div>
                 <textarea className="input" rows={2} placeholder="Resposta" value={k.reply} onChange={(e) => setKw(k.id, { reply: e.target.value })} />
+                <input
+                  className="input"
+                  placeholder="Etiqueta do contato (opcional): site, fundador"
+                  value={k.tag ?? ''}
+                  onChange={(e) => setKw(k.id, { tag: e.target.value })}
+                />
               </div>
             ))}
           </section>

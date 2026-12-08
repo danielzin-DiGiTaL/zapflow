@@ -70,6 +70,9 @@ export function saveAutoReplyConfig(input = {}) {
         id: k.id || uid('kw'),
         words: String(k.words || '').trim(),
         reply: String(k.reply || '').trim(),
+        // Etiqueta da regra (marca o segmento do lead). Tela antiga que não manda
+        // o campo não apaga a etiqueta já configurada para aquela mesma regra.
+        tag: String(k.tag ?? base.keywords.find((old) => old.id === k.id)?.tag ?? '').trim().slice(0, 40),
         enabled: k.enabled !== false,
       }))
       .filter((k) => k.words && k.reply),
@@ -104,7 +107,25 @@ export function isOutsideHours(away) {
   return ini <= fim ? minutes < ini || minutes >= fim : minutes < ini && minutes >= fim;
 }
 
-/** Decide qual regra responde. Retorna { kind, text } ou null. */
+/** Acrescenta uma etiqueta ao dossiê do contato (sem duplicar, limite de 12). */
+function addContactTag(contactId, tag) {
+  const clean = String(tag || '').trim().slice(0, 40);
+  if (!contactId || !clean) return;
+  const row = db.prepare('SELECT dossier_json FROM contacts WHERE id = ?').get(contactId);
+  if (!row) return;
+  let dossier = {};
+  try {
+    dossier = JSON.parse(row.dossier_json || '{}') || {};
+  } catch {
+    dossier = {};
+  }
+  const tags = Array.isArray(dossier.tags) ? dossier.tags.filter((t) => typeof t === 'string') : [];
+  if (tags.some((t) => t.toLowerCase() === clean.toLowerCase())) return;
+  const next = [...tags, clean].slice(0, 12);
+  db.prepare('UPDATE contacts SET dossier_json = ? WHERE id = ?').run(JSON.stringify({ ...dossier, tags: next, updatedAt: new Date().toISOString() }), contactId);
+}
+
+/** Decide qual regra responde. Retorna { kind, text, tag } ou null. */
 export function pickRuleReply({ text, name, isNew, lastAutoAt }) {
   const cfg = getAutoReplyConfig();
   if (!cfg.enabled) return null;
@@ -115,7 +136,7 @@ export function pickRuleReply({ text, name, isNew, lastAutoAt }) {
   for (const k of cfg.keywords) {
     if (k.enabled === false) continue;
     const words = k.words.split(',').map(norm).map((w) => w.trim()).filter(Boolean);
-    if (words.some((w) => t.includes(w))) return { kind: 'palavra-chave', text: fill(k.reply) };
+    if (words.some((w) => t.includes(w))) return { kind: 'palavra-chave', text: fill(k.reply), tag: k.tag || '' };
   }
 
   const emCooldown = lastAutoAt && Date.now() - lastAutoAt < cfg.cooldownMin * 60_000;
@@ -356,6 +377,8 @@ export async function handleInboundMessage({ phone, name, text, waId, send, meta
 
   const rule = pickRuleReply({ text: body, name: contact.name, isNew, lastAutoAt: lastAuto.get(`${unidadeAtualId()}:${contact.id}`) });
   if (rule) {
+    // Regra de palavra-chave pode marcar o segmento do lead (ex.: veio do site, fundador).
+    if (rule.kind === 'palavra-chave' && rule.tag) addContactTag(contact.id, rule.tag);
     if (rule.kind === 'fora-do-horario') lastAuto.set(`${unidadeAtualId()}:${contact.id}`, Date.now());
     // O aviso de fora do horário é o único envio isento da janela (com teto de 1 por contato/24h).
     const kindDaRegra = rule.kind === 'fora-do-horario' ? 'away' : 'ai';
