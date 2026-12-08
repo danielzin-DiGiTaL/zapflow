@@ -35,5 +35,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // Dois arquivos passam do padrão de 500 kB e são esperados: o painel
+    // (~1 MB, 284 kB gzip) e a biblioteca do mapa ao vivo (~1,1 MB, 312 kB gzip).
+    // O limite fica logo acima deles: build sem aviso, mas ainda avisa de salto grande.
+    chunkSizeWarningLimit: 1200,
   },
 });
