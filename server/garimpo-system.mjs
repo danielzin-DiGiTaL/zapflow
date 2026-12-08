@@ -544,7 +544,10 @@ export const API_V1_ROUTES = [
   { area: 'propostas', method: 'POST', path: '/api/v1/proposals/:id/send', summary: 'Disparar proposta pelo WhatsApp' },
   { area: 'catalogo', method: 'GET', path: '/api/v1/products', summary: 'Listar produtos e serviços' },
   { area: 'agenda', method: 'GET', path: '/api/v1/meetings', summary: 'Listar reuniões agendadas' },
-  { area: 'pedidos', method: 'GET', path: '/api/v1/orders', summary: 'Listar pedidos operacionais' },
+  { area: 'pedidos', method: 'GET', path: '/api/v1/orders', summary: 'Listar pedidos operacionais (filtros: external_id, contact_id, payment_status, since, limit)' },
+  { area: 'pedidos', method: 'POST', path: '/api/v1/orders', summary: 'Registrar pedido do site/Console (contato + pedido com pagamento pendente, idempotente)' },
+  { area: 'pedidos', method: 'GET', path: '/api/v1/orders/:id', summary: 'Consultar um pedido por id' },
+  { area: 'pedidos', method: 'POST', path: '/api/v1/orders/:id/payment', summary: 'Confirmar pagamento do pedido (não cobra, não envia mensagem)' },
   { area: 'consulta', method: 'POST', path: '/api/v1/consult', summary: 'Rodar pergunta na Consulta inteligente' },
   { area: 'agentes', method: 'GET', path: '/api/v1/agents', summary: 'Listar agentes configurados' },
   { area: 'sistema', method: 'GET', path: '/api/v1', summary: 'Mapa vivo da API e capacidades' },
@@ -1044,10 +1047,6 @@ export function registerSystemRoutes(app, deps) {
   app.get('/api/v1/meetings', authenticateApiKey, (_req, res) => {
     const rows = db.prepare('SELECT * FROM meetings ORDER BY scheduled_at ASC').all().map((m) => ({ ...m }));
     res.json({ ok: true, meetings: rows });
-  });
-  app.get('/api/v1/orders', authenticateApiKey, (_req, res) => {
-    const rows = db.prepare('SELECT * FROM orders ORDER BY created_at DESC').all().map((o) => ({ ...o }));
-    res.json({ ok: true, orders: rows });
   });
   app.get('/api/v1/agents', authenticateApiKey, (_req, res) => {
     const rows = db.prepare('SELECT id, name, role, niche, active, created_at FROM agents ORDER BY created_at ASC').all().map((a) => ({ ...a }));
