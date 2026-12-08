@@ -634,6 +634,8 @@ export function seedDefaults() {
   // Clientes, produtos, pedidos e despesas de exemplo só na unidade principal:
   // unidade nova da rede nasce limpa (e não suja o mapa com clientes de mentira).
   if (!ehUnidadePrincipal()) return;
+  // Instalação de produção sobe sem dados de demonstração: ZAPFLOW_SEED_DEMO=0.
+  if (process.env.ZAPFLOW_SEED_DEMO === '0') return;
 
   // Seed example products (clearly labeled as examples)
   const prodCount = db.prepare('SELECT COUNT(*) as c FROM products').get().c;
